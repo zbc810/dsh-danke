@@ -78,7 +78,7 @@ dsh plugin --profile <你的 profile> add ./dsh-danke
 以查询课程口碑为例，从定位课程到查看具体班次评价的完整链路如下：
 
 ```sh
-# 第一步：直接按课程名生成教师口碑榜（默认聚合前 3 个匹配课程组）
+# 第一步：直接按课程名生成教师口碑榜（默认 exact 精确同名，聚合前 3 个课程组）
 $ danke rank 马克思主义基本原理
 「马克思主义基本原理」→ 2 个课程组 / 185 个班次 / 96 条评价
 老师          评价  口碑分  overall  内容   工作量   考核
@@ -97,6 +97,13 @@ $ danke reviews 414 4422 --limit 5
 $ danke forum 高级英语
 ```
 
+**何时切到 `--match family`？** 查单门课用默认 `exact`；选课季想一次扫完整族课程（例如所有含「高级英语」字样的不同课程组）时可切为 `family`（`danke rank 高级英语 --match family --groups 6`），它会多拉取几个组、耗时略长：
+
+```text
+exact  → 2 个课程组 / 275 个班次
+family → 3 个课程组 / 279 个班次
+```
+
 ---
 
 ## 功能一览
@@ -112,7 +119,7 @@ DSH 插件与 CLI 共用同一套底层查询与聚合内核，提供 5 个 AI �
 | `danke_forum` | `danke forum <关键词>` | 搜索复旦树洞，辅助查找选课攻略或避雷帖 |
 | — | `danke whoami` | 仅验证当前配置的凭据能否成功登录 |
 
-**通用参数：** `--json`、`--limit N`、`--groups N`、`--snippets N`、`--size N`；`rank` 子命令额外支持 `--min-reviews N`（过滤小样本）与 `--sort overall|reviews`（切换排序依据）。
+**通用参数：** `--json`、`--limit N`、`--groups N`、`--snippets N`、`--size N`；`rank` 子命令额外支持 `--min-reviews N`（过滤小样本）、`--sort overall|reviews`（切换排序依据）与 `--match exact|family`（默认 `exact`，只认同名；`family` 把名字含关键词的组都算上，适合扫课程族）。
 
 ---
 
@@ -134,6 +141,10 @@ score = (overall × n + 3.5 × 2) / (n + 2)
 - **纯只读架构**：无本地数据库、无缓存落盘、不提交任何评分或评论，降低账号与数据风险。
 - **零第三方依赖**：仅依赖 Node 20+ 原生 API，避免依赖树膨胀与供应链维护成本。
 
+### 3. 错误信息要能自己说清原因
+
+Node 原生 `fetch` 失败时只抛出笼统的 `fetch failed`，无法分辨是网络环境还是代理问题。因此程序将网络异常（`code: "NETWORK"`）拆分为「域名解析失败 / TLS 握手失败 / 连接被拒或超时」三类，并在报错信息中直接附上排障顺序（给 `fduhole.com` 加直连规则 → 确认校园网连接 → 等待上游恢复），无需翻阅源码即可定位问题。
+
 ---
 
 ## 接口摸索与踩坑记录
@@ -144,7 +155,7 @@ score = (overall × n + 3.5 × 2) / (n + 2)
 2. **评价嵌套在课程组详情中**：直觉上的 `GET /api/courses/{id}/reviews` 端点实测返回 **404**。完整评价实际嵌套在 `GET https://danke.fduhole.com/api/v3/course_groups/{group_id}` 响应的 `course_list[].review_list` 字段内。搜索课程组端点为 `GET https://danke.fduhole.com/api/v3/course_groups/search?query=&page=&page_size=`；树洞搜索端点为 `GET https://forum.fduhole.com/api/floors/search?search=&size=`。
 3. **`teachers` 字段多态**：接口返回的 `teachers` 字段类型不固定，可能是单人字符串（`"甲"`）、逗号分隔字符串（`"甲,乙"`）或字符串数组。聚合前必须先做归一化拆分，否则同一位教师的评价会被拆散。
 4. **内嵌 Base64 图片撑爆上下文**：部分长评会在 Markdown 正文中直接嵌入 Base64 图片（单条可达数万字符）。`stripMedia()` 函数会将 `![](data:image/...)` 替换为 `[图]` 后再做长度截断，防止撑爆大模型上下文窗口。
-5. **大课限流与请求礼貌**：公共课单个课程组下往往有上百个班次（实测「马克思主义基本原理」包含 185 个班次）。工具限制了单次拉取的课程组上限（默认 3 个），并在连续请求间加入 `200ms` 间隔，避免对社区服务器造成压力。
+5. **大课限流与请求礼貌**：公共课单个课程组下往往有上百个班次（实测「马克思主义基本原理」包含 185 个班次）。工具限制了单次拉取的课程组上限（`exact` 默认 3 组，`family` 默认 10 组，硬上限 20 组），并在连续请求间加入 `200ms` 间隔，避免对社区服务器造成压力。
 
 ---
 
@@ -160,14 +171,15 @@ dsh-danke/
 │                           向 ctx.tools 注册 5 个工具；只做参数校验与结果整形
 ├── lib/
 │   ├── danke.js            内核：DanKeClient（登录、JWT 续期、节流、401 重试）
-│   │                       与纯函数 aggregateReviews / normalizeTeachers /
-│   │                       stripMedia / confidenceScore / jwtExpiry
+│   │                       与纯函数 aggregateReviews / confidenceScore /
+│   │                       normalizeTeachers / stripMedia / jwtExpiry /
+│   │                       pickGroups / pickMatchMode / describeNetworkError
 │   └── credentials.js      凭据解析：env → ~/.dsh/danke.json → Windows 凭据管理器
 ├── bin/
 │   └── danke.mjs           CLI：6 个子命令，参数解析与终端表格输出
 ├── cordis.patch.yml         bundle patch：把插件挂进 DSH 配置树，并传入 config
 ├── test/
-│   ├── aggregate.test.mjs  8 个 node:test 纯函数单测（不联网）
+│   ├── aggregate.test.mjs  13 个 node:test 纯函数单测（不联网）
 │   └── smoke.mjs           用假 ctx 挂载插件，校验 5 个工具注册；--offline 跳过联网
 ├── .github/workflows/ci.yml  Node 20/22/24 跑单测 + 离线冒烟
 ├── package.json            name / bin / exports / dsh.bundle.patch 声明
@@ -179,16 +191,17 @@ dsh-danke/
 
 项目在 GitHub Actions（`.github/workflows/ci.yml`）中针对 **Node 20 / 22 / 24** 三个版本持续运行自动化检查：
 
-- **单元测试**（`npm test` → `test/aggregate.test.mjs`）：覆盖教师字段归一化、贝叶斯口碑分计算、Base64 图片剥离、JWT 过期解析等 8 项纯函数测试。
+- **单元测试**（`npm test` → `test/aggregate.test.mjs`）：覆盖教师字段归一化、贝叶斯口碑分计算、Base64 图片剥离、课程组筛选（`exact` / `family`）与网络错误归因等 13 项纯函数测试。
 - **离线冒烟测试**（`node test/smoke.mjs --offline`）：验证 DSH 插件挂载与 5 个工具注册的完整性。
 
 ---
 
 ## 已知限制与免责
 
+- **代理与网络直连**：代理软件（如 Clash / Mihomo）的 `fake-ip` 模式会把 `fduhole.com` 解析为 `198.18.x.x` 假 IP，导致 TLS 握手失败；本工具接口需校内直连，走 WebVPN 会超时。使用前请为 `fduhole.com` 配置直连规则或临时关闭代理。
 - **非官方接口稳定性**：依赖旦克与树洞的社区非官方 API，若上游字段变更，程序会抛出带 `code` 与原始响应片段的明确错误，而非静默猜测。
 - **高赞片段退化**：绝大多数课程评价的 `vote`（点赞数）恒为 `0`，因此排序后的「高赞片段」在实际效果上等同于「较长评价片段」。
-- **同名课程组截断**：部分课程存在多个同名课程组或跨学期拆分，`danke_rank` 默认仅聚合前 3 个匹配组（可通过 `--groups 5` 扩大范围，或 `--groups 1` 加快速度）；树洞搜索仅返回命中关键词的楼层，不保证按时间倒序。
+- **同名课程组截断**：部分课程存在多个同名课程组或跨学期拆分，`danke_rank` 在默认 `exact` 模式下仅聚合前 3 个匹配组（扫课程族可切 `--match family`，或用 `--groups N` 调整上限）；树洞搜索仅返回命中关键词的楼层，不保证按时间倒序。
 - **免责声明**：本工具仅供个人选课查询与学习交流使用。请严格遵守旦克与复旦树洞的服务条款，严禁高频并发请求、批量爬取数据或用于任何商业用途。评价内容仅代表原作者个人观点，不构成事实认定。
 
 ## 许可
