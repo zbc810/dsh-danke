@@ -1,0 +1,54 @@
+{
+  "name": "dsh-danke",
+  "version": "0.1.0",
+  "description": "选课前查复旦旦克（DanKe）课评：一句话拉出按老师排的口碑表 · DSH 插件 + 零依赖 CLI",
+  "license": "MIT",
+  "author": "zbc810",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZBC810/dsh-danke.git"
+  },
+  "homepage": "https://github.com/ZBC810/dsh-danke#readme",
+  "bugs": {
+    "url": "https://github.com/ZBC810/dsh-danke/issues"
+  },
+  "type": "module",
+  "main": "index.js",
+  "bin": {
+    "danke": "bin/danke.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "cordis",
+    "plugin",
+    "fudan",
+    "danke",
+    "course-review"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./lib/danke": "./lib/danke.js",
+    "./lib/credentials": "./lib/credentials.js"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "bin",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "rank": "node bin/danke.mjs rank"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

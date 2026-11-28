@@ -1,0 +1,15 @@
+# 依赖
+node_modules/
+pnpm-lock.yaml
+package-lock.json
+
+# 凭据 —— 永远不要提交
+.dsh/
+danke.json
+.env
+*.local
+
+# 临时产物
+*.log
+tmp/
+.DS_Store

@@ -1,0 +1,17 @@
+# dsh-danke 的 bundle patch。
+#
+# 装进 profile 后，这一行把插件挂到配置树上；config 会原样传给 index.js 的 apply(ctx, config)。
+#
+# config 里**没有任何账号密码**——凭据在运行期从下面三处找（见 README「凭据」一节）：
+#   DANKE_EMAIL / DANKE_PASSWORD  →  ~/.dsh/danke.json  →  Windows 凭据管理器（本开关控制）
+#
+# useWindowsCredential: true 只在这台 Windows 上存在目标凭据时才有用；
+# 读不到就自然退回前两种来源，不会报错。
+- insert:
+    - id: dsh-danke
+      name: dsh-danke
+      config:
+        useWindowsCredential: true
+        windowsCredentialTarget: DanTaMCP_UIS
+        minIntervalMs: 200
+        timeoutMs: 20000
