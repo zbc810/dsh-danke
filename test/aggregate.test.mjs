@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { aggregateReviews, normalizeTeachers, stripMedia, jwtExpiry } from '../lib/danke.js'
+import { aggregateReviews, normalizeTeachers, stripMedia, jwtExpiry, confidenceScore } from '../lib/danke.js'
 
 test('normalizeTeachers：字符串 / 分隔符 / 数组 / 空值', () => {
   assert.deepEqual(normalizeTeachers('叶芙蓉'), ['叶芙蓉'])
@@ -21,7 +21,7 @@ test('stripMedia：去掉 markdown 图片和内嵌 base64，保留正文', () =>
   assert.equal(stripMedia(undefined), '')
 })
 
-test('aggregateReviews：按老师聚合、算均分、按 overall 排序', () => {
+test('aggregateReviews：按老师聚合、算均分、按口碑分排序', () => {
   const courses = [
     {
       id: 1,
@@ -45,10 +45,29 @@ test('aggregateReviews：按老师聚合、算均分、按 overall 排序', () =
   const zhang = result.teachers[0]
   assert.equal(zhang.reviews, 3)
   assert.equal(zhang.rank.overall, 4)
+  assert.equal(zhang.score, 3.8) // (4×3 + 3.5×2) / (3+2)
   assert.equal(zhang.votes, 4)
   assert.equal(zhang.snippets.length, 2)
   assert.equal(zhang.snippets[0].text, '给分好') // 按赞数优先
   assert.equal(result.teachers[1].reviews, 1)
+})
+
+test('confidenceScore：小样本被拉向 3.5，大样本贴近原始均分', () => {
+  // (5×1 + 3.5×2) / 3 = 4 —— 1 条 5 分不会被当成 5 分
+  assert.equal(confidenceScore(5, 1), 4)
+  // (4.8×20 + 3.5×2) / 22 = 4.68 —— 20 条样本几乎不动
+  assert.equal(confidenceScore(4.8, 20), 4.68)
+  // 没有评价时退回先验均值
+  assert.equal(confidenceScore(5, 0), 3.5)
+  // 没有分数（rank 缺失）时是 null，不是 0
+  assert.equal(confidenceScore(null, 5), null)
+  assert.equal(confidenceScore(undefined, 5), null)
+})
+
+test('confidenceScore：样本多的压过「一条满分」', () => {
+  const lucky = confidenceScore(5, 1) // 4
+  const solid = confidenceScore(4.6, 18) // (82.8+7)/20 = 4.49
+  assert.ok(solid > lucky)
 })
 
 test('aggregateReviews：rank 缺失的老师排在后面，且不崩', () => {
