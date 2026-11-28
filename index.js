@@ -116,8 +116,14 @@ function makeTools(getClient) {
       type: 'object',
       properties: {
         query: { type: 'string', description: '课程名，如「马克思主义基本原理」「大学物理B(下)」' },
-        groups: { type: 'integer', description: '取前几个课程组，默认 3（多了慢，少了两边可能漏）' },
+        groups: { type: 'integer', description: '取前几个课程组，默认 exact 3 个 / family 10 个（上限 20）' },
         snippets: { type: 'integer', description: '每位老师保留几条评价片段，默认 3' },
+        match: {
+          type: 'string',
+          enum: ['exact', 'family'],
+          description: 'exact（默认）只认名字正好等于查询词的课程组；family 把名字包含查询词的组都算上，'
+            + '选课季扫一整个课程族（如所有「高阶英语」）时用。',
+        },
       },
       required: ['query'],
       additionalProperties: false,
@@ -131,8 +137,9 @@ function makeTools(getClient) {
       try {
         const client = await getClient()
         const result = await client.rankTeachers(args.query.trim(), {
-          groups: Number.isInteger(args.groups) ? args.groups : 3,
+          groups: Number.isInteger(args.groups) ? args.groups : undefined,
           snippets: Number.isInteger(args.snippets) ? args.snippets : 3,
+          match: args.match === 'family' ? 'family' : 'exact',
         })
         return { ok: true, ...result }
       } catch (error) {

@@ -54,6 +54,8 @@ async function main() {
       '  danke search <关键词>            搜课程组',
       '  danke course <groupId>           看课程组下的班次',
       '  danke rank <课程名>              按老师出口碑表（主菜）',
+      '      --match family               名字包含关键词的课程组全算（扫整个课程族）',
+      '      --groups N / --min-reviews N / --sort overall|reviews',
       '  danke reviews <groupId> <courseId>  读评价原文',
       '  danke forum <关键词>             搜树洞',
       '  danke whoami                     检查凭据能不能用',
@@ -111,7 +113,11 @@ async function main() {
   if (command === 'rank') {
     const query = positional[0]
     if (!query) fail('用法：danke rank <课程名>')
-    const result = await client.rankTeachers(query, { groups: int('groups', 3), snippets: int('snippets', 3) })
+    const result = await client.rankTeachers(query, {
+      groups: Number.isFinite(Number(flags.groups)) ? Number(flags.groups) : undefined,
+      snippets: int('snippets', 3),
+      match: flags.match === 'family' ? 'family' : 'exact',
+    })
     if (json) return console.log(JSON.stringify(result, null, 2))
     const minReviews = int('min-reviews', 0)
     let teachers = result.teachers.filter((t) => t.reviews >= minReviews)
@@ -125,7 +131,8 @@ async function main() {
       })
     }
     if (!teachers.length) return console.log(`「${query}」没有聚合出教师口碑（可能一条评价都没有）。`)
-    console.log(`「${query}」→ ${result.matched.length} 个课程组 / ${result.classCount} 个班次 / ${result.reviewCount} 条评价`)
+    const modeTag = result.matchMode === 'family' ? '（family 匹配：名字含关键词的组全算）' : ''
+    console.log(`「${query}」→ ${result.matched.length} 个课程组 / ${result.classCount} 个班次 / ${result.reviewCount} 条评价${modeTag}`)
     console.log(`${pad('老师', 14)}${pad('评价', 6)}${pad('口碑分', 8)}${pad('overall', 9)}${pad('内容', 7)}${pad('工作量', 9)}${pad('考核', 7)}赞`)
     for (const t of teachers) {
       console.log(`${pad(t.teacher, 14)}${pad(t.reviews, 6)}${pad(number(t.score), 8)}${pad(number(t.rank.overall), 9)}${pad(number(t.rank.content), 7)}${pad(number(t.rank.workload), 9)}${pad(number(t.rank.assessment), 7)}${t.votes}`)

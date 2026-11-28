@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { aggregateReviews, normalizeTeachers, stripMedia, jwtExpiry, confidenceScore } from '../lib/danke.js'
+import {
+  aggregateReviews, normalizeTeachers, stripMedia, jwtExpiry, confidenceScore,
+  pickGroups, pickMatchMode, describeNetworkError,
+} from '../lib/danke.js'
 
 test('normalizeTeachers：字符串 / 分隔符 / 数组 / 空值', () => {
   assert.deepEqual(normalizeTeachers('叶芙蓉'), ['叶芙蓉'])
@@ -94,4 +97,52 @@ test('jwtExpiry：正常 JWT 能解出 exp，坏 token 返回 0', () => {
   assert.equal(jwtExpiry(`x.${payload}.y`), 1900000000000)
   assert.equal(jwtExpiry('not-a-jwt'), 0)
   assert.equal(jwtExpiry(''), 0)
+})
+
+const GROUPS = [
+  { id: 414, name: '高级英语', reviewCount: 65 },
+  { id: 5696, name: '高级英语', reviewCount: 6 },
+  { id: 7001, name: '高阶英语（听说）', reviewCount: 20 },
+  { id: 7002, name: '英语视听说', reviewCount: 9 },
+]
+
+test('pickMatchMode：只认 family，其它一律当 exact', () => {
+  assert.equal(pickMatchMode('family'), 'family')
+  assert.equal(pickMatchMode('exact'), 'exact')
+  assert.equal(pickMatchMode(undefined), 'exact')
+  assert.equal(pickMatchMode('随便'), 'exact')
+})
+
+test('pickGroups：exact 只取同名的，没有同名才退回搜索结果', () => {
+  const picked = pickGroups(GROUPS, '高级英语', { match: 'exact' })
+  assert.deepEqual(picked.map((g) => g.id), [414, 5696])
+
+  const noExact = pickGroups(GROUPS, '高级英', { match: 'exact' })
+  assert.equal(noExact.length, 3) // 退回头部，默认 exact 上限 3
+})
+
+test('pickGroups：family 把名字包含关键词的都算上，默认上限 10', () => {
+  const picked = pickGroups(GROUPS, '英语', { match: 'family' })
+  assert.deepEqual(picked.map((g) => g.id), [414, 5696, 7001, 7002])
+  assert.deepEqual(pickGroups(GROUPS, '英语', { match: 'family', groups: 2 }).map((g) => g.id), [414, 5696])
+})
+
+test('pickGroups：上限 20 封顶，空输入安全', () => {
+  const many = Array.from({ length: 40 }, (_, i) => ({ id: i, name: '高级英语' }))
+  assert.equal(pickGroups(many, '高级英语', { match: 'family', groups: 99 }).length, 20)
+  assert.deepEqual(pickGroups([], '高级英语'), [])
+  assert.deepEqual(pickGroups(GROUPS, ''), [])
+})
+
+test('describeNetworkError：把 fetch 的 cause 翻成人话', () => {
+  const dns = describeNetworkError(Object.assign(new Error('fetch failed'), { cause: { code: 'ENOTFOUND', message: 'getaddrinfo ENOTFOUND auth.fduhole.com' } }))
+  assert.match(dns, /ENOTFOUND/)
+  assert.match(dns, /域名解析失败/)
+
+  const tls = describeNetworkError(Object.assign(new Error('fetch failed'), { cause: { code: 'UND_ERR_SOCKET', message: 'other side closed (SSL handshake)' } }))
+  assert.match(tls, /TLS 握手失败/)
+  assert.match(tls, /fake-ip/)
+
+  const plain = describeNetworkError(new Error('fetch failed'))
+  assert.match(plain, /排障顺序/)
 })
